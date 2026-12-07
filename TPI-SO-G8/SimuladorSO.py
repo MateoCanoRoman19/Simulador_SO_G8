@@ -11,6 +11,8 @@ def imprimirColasyMemoria():
   else:
     print("Libre.")
 
+  print(f"{("\nFragmentacion Externa" if hayFragmentacionExterna else "\nMemoria Libre Total")}: {memoriaLibre}")
+
   memorias = [
     {"msj": "\nMemoria principal:", "memoria": memoriaPrincipal},
     {"msj": "\nMemoria auxiliar:", "memoria": memoriaAuxiliar}
@@ -123,7 +125,7 @@ def buscarMejorHueco(tamaño):
   return mejorHueco
 
 def cargarEnMemoria(proceso):
-  global memoriaPrincipal, idPrincipal, idAuxiliar
+  global memoriaPrincipal, idPrincipal, idAuxiliar, memoriaLibre, hayFragmentacionExterna
   pcb = {
     "id": None,
     "idp": proceso["id"],
@@ -138,6 +140,7 @@ def cargarEnMemoria(proceso):
     pcb["base"] = particion["base"]
     idPrincipal += 1
     indice = memoriaPrincipal.index(particion)
+    memoriaLibre -= proceso["tam"]
 
     if particion["tamaño"] > proceso["tam"]:                     #crea otro espacio
       hueco = {
@@ -155,7 +158,10 @@ def cargarEnMemoria(proceso):
     proceso["tac"] = tiempo
     return colaListo
 
-  registrarEvento(f"No hay suficiente memoria principal para admitir el proceso {proceso['id']}.")
+  registrarEvento(f"No hay suficiente memoria principal contigua para admitir el proceso {proceso['id']}.")
+  if proceso["tam"] <= memoriaLibre:
+    hayFragmentacionExterna = True
+    registrarEvento("Fragmentacion Externa detectada")
 
   nuevaBase = memoriaAuxiliar[-1]["base"] + memoriaAuxiliar[-1]["tamaño"] if memoriaAuxiliar else 0
   pcb["id"] = idAuxiliar
@@ -201,8 +207,9 @@ def liberarMemoria(proceso, memoria):
       return particion
 
 def reasignarMemoriaPrincipal(particion):
-  global idPrincipal
+  global idPrincipal, memoriaLibre, hayFragmentacionExterna
   # REFLEJAR ESTO EN EL DIAGRAMA DE FLUJO: ni bien liberado memoria se comprueba que algun suspendido pueda entrar
+  fragmentacion = False
   
   while particion != None:
     # busco el proceso que minimiza la fragmentacion externa
@@ -211,6 +218,9 @@ def reasignarMemoriaPrincipal(particion):
       if proceso["tam"] <= particion["tamaño"]:
         if mejorProceso is None or proceso["tam"] > mejorProceso["tam"]:
           mejorProceso = proceso
+          fragmentacion = False
+      else:
+        fragmentacion = fragmentacion or ((not mejorProceso) and proceso["tam"] <= memoriaLibre)
     
     if mejorProceso:
       hueco = None
@@ -235,10 +245,13 @@ def reasignarMemoriaPrincipal(particion):
       ordenarProcesoEnCola(colaListo, colaListoySuspendido.pop(colaListoySuspendido.index(mejorProceso)))
       registrarEvento(f"Proceso {mejorProceso['id']} paso de la cola de Listo y Suspendido a la cola de Listo.")
     else:
+      if fragmentacion:
+        hayFragmentacionExterna = True
+        registrarEvento("Fragmentacion Externa detectada")
       break
 
 def ejecutarProceso():
-  global procesoEjecutando
+  global procesoEjecutando, memoriaLibre
   hayProcesosListos = lambda : len(colaListo) > 0
   
   if hayProcesosListos():
@@ -261,6 +274,7 @@ def ejecutarProceso():
       registrarEvento(f"Proceso {procesoEjecutando['id']} ha terminado su ejecución.")
       colaTerminado.append(procesoEjecutando)
       particion = liberarMemoria(procesoEjecutando, memoriaPrincipal)
+      memoriaLibre += procesoEjecutando["tam"]
       reasignarMemoriaPrincipal(particion)
       if hayProcesosListos():
         procesoEjecutando = colaListo.pop(0)
@@ -292,7 +306,7 @@ def generarInformeEstadistico():
   print(f"\nEl Rendimiento del Sistema es de {(cantidadProcesosSimulados/tiempo):.2f} cantidad de trabajo por unidad de tiempo.\n")
 
 def bucle():
-  global tiempo
+  global tiempo, hayFragmentacionExterna
   cantidadProcesos = lambda : len(colaArribo) + len(colaNuevo) + len(colaListo) + len(colaListoySuspendido)
   quedanProcesos = lambda : cantidadProcesos() > 0 or procesoEjecutando != None               #lambda define una funcion rápida, pequeña y sin nombre
   
@@ -304,6 +318,7 @@ def bucle():
     if ocurrioEvento and pausar:
       imprimirEventos()
     tiempo += 1
+    hayFragmentacionExterna = False
 
   generarInformeEstadistico()
   
@@ -331,6 +346,8 @@ if __name__ == "__main__":
     tiempo = 0
     ocurrioEvento = False
     eventos = []
+    memoriaLibre = 450
+    hayFragmentacionExterna = False
 
     cargarArchivo()
     print("Iniciando simulación...")
