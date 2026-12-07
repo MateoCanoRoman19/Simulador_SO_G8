@@ -5,11 +5,13 @@ def imprimirColasyMemoria():
   print("\nEstado de CPU: ", end='')
   if procesoEjecutando:
     print("Ejecutando un proceso")
-    print("ID\tTA\tTI\tTAM\tTX\tTO")
-    print(f"{procesoEjecutando['id']}\t{procesoEjecutando['ta']}\t{procesoEjecutando['ti']}", end='')
-    print(f"\t{procesoEjecutando['tam']}\t{procesoEjecutando.get('tx','-')}\t{procesoEjecutando.get('to','-')}")
+    print("ID\tTA\tTI\tTAM\tTX\tTO\tTAC")
+    print(f"{procesoEjecutando['id']}\t{procesoEjecutando['ta']}\t{procesoEjecutando['ti']}\t{procesoEjecutando['tam']}", end='')
+    print(f"\t{procesoEjecutando.get('tx','-')}\t{procesoEjecutando.get('to','-')}\t{procesoEjecutando.get('tac','-')}")
   else:
     print("Libre.")
+
+  print(f"{("\nFragmentacion Externa" if hayFragmentacionExterna else "\nMemoria Libre Total")}: {memoriaLibre}")
 
   memorias = [
     {"msj": "\nMemoria principal:", "memoria": memoriaPrincipal},
@@ -30,9 +32,9 @@ def imprimirColasyMemoria():
   ]
   for c in colas:
     print(c["msj"])
-    print("ID\tTA\tTI\tTAM\tTX\tTO")
+    print("ID\tTA\tTI\tTAM\tTX\tTO\tTAC")
     for proceso in c["cola"]:
-      print(f"{proceso['id']}\t{proceso['ta']}\t{proceso['ti']}\t{proceso['tam']}\t{proceso.get('tx','-')}\t{proceso.get('to','-')}")
+      print(f"{proceso['id']}\t{proceso['ta']}\t{proceso['ti']}\t{proceso['tam']}\t{proceso.get('tx','-')}\t{proceso.get('to','-')}\t{proceso.get('tac','-')}")
 
 def registrarEvento(evento):
   global ocurrioEvento
@@ -123,7 +125,7 @@ def buscarMejorHueco(tamaño):
   return mejorHueco
 
 def cargarEnMemoria(proceso):
-  global memoriaPrincipal, idPrincipal, idAuxiliar
+  global memoriaPrincipal, idPrincipal, idAuxiliar, memoriaLibre, hayFragmentacionExterna
   pcb = {
     "id": None,
     "idp": proceso["id"],
@@ -138,6 +140,7 @@ def cargarEnMemoria(proceso):
     pcb["base"] = particion["base"]
     idPrincipal += 1
     indice = memoriaPrincipal.index(particion)
+    memoriaLibre -= proceso["tam"]
 
     if particion["tamaño"] > proceso["tam"]:                     #crea otro espacio
       hueco = {
@@ -152,9 +155,13 @@ def cargarEnMemoria(proceso):
                                          
     memoriaPrincipal[indice] = pcb
     registrarEvento(f"Proceso {proceso['id']} ha sido cargado en memoria principal.")
+    proceso["tac"] = tiempo
     return colaListo
 
-  registrarEvento(f"No hay suficiente memoria principal para admitir el proceso {proceso['id']}.")
+  registrarEvento(f"No hay suficiente memoria principal contigua para admitir el proceso {proceso['id']}.")
+  if proceso["tam"] <= memoriaLibre:
+    hayFragmentacionExterna = True
+    registrarEvento("Fragmentacion Externa detectada")
 
   nuevaBase = memoriaAuxiliar[-1]["base"] + memoriaAuxiliar[-1]["tamaño"] if memoriaAuxiliar else 0
   pcb["id"] = idAuxiliar
@@ -200,32 +207,51 @@ def liberarMemoria(proceso, memoria):
       return particion
 
 def reasignarMemoriaPrincipal(particion):
-  global idPrincipal
+  global idPrincipal, memoriaLibre, hayFragmentacionExterna
   # REFLEJAR ESTO EN EL DIAGRAMA DE FLUJO: ni bien liberado memoria se comprueba que algun suspendido pueda entrar
-  for proceso in colaListoySuspendido:
-    if particion["tamaño"] < proceso["tam"]:
-      continue
-    if particion["tamaño"] > proceso["tam"]:
-      hueco = {
-        "id": idPrincipal,
-        "idp": -1,
-        "tipo": "hueco",
-        "base": particion["base"] + proceso["tam"],
-        "tamaño": particion["tamaño"] - proceso["tam"]
-      }
-      idPrincipal += 1
-      memoriaPrincipal.insert(memoriaPrincipal.index(particion) + 1, hueco)
-    particion["idp"] = proceso["id"]
-    particion["tipo"] = "proceso"
-    particion["tamaño"] = proceso["tam"]
-    liberarMemoria(proceso, memoriaAuxiliar)
-    registrarEvento(f"Proceso {proceso['id']} paso de la memoria auxiliar a la memoria principal.")
-    ordenarProcesoEnCola(colaListo, colaListoySuspendido.pop(colaListoySuspendido.index(proceso)))
-    registrarEvento(f"Proceso {proceso['id']} paso de la cola de Listo y Suspendido a la cola de Listo.")
-    break
+  fragmentacion = False
+  
+  while particion != None:
+    # busco el proceso que minimiza la fragmentacion externa
+    mejorProceso = None
+    for proceso in colaListoySuspendido:
+      if proceso["tam"] <= particion["tamaño"]:
+        if mejorProceso is None or proceso["tam"] > mejorProceso["tam"]:
+          mejorProceso = proceso
+          fragmentacion = False
+      else:
+        fragmentacion = fragmentacion or ((not mejorProceso) and proceso["tam"] <= memoriaLibre)
+    
+    if mejorProceso:
+      hueco = None
+      memoriaLibre -= mejorProceso["tam"]
+      if particion["tamaño"] > mejorProceso["tam"]:
+        hueco = {
+          "id": idPrincipal,
+          "idp": -1,
+          "tipo": "hueco",
+          "base": particion["base"] + mejorProceso["tam"],
+          "tamaño": particion["tamaño"] - mejorProceso["tam"]
+        }
+        idPrincipal += 1
+        memoriaPrincipal.insert(memoriaPrincipal.index(particion) + 1, hueco)
+      particion["idp"] = mejorProceso["id"]
+      particion["tipo"] = "proceso"
+      particion["tamaño"] = mejorProceso["tam"]
+      particion = hueco
+      liberarMemoria(mejorProceso, memoriaAuxiliar)
+      registrarEvento(f"Proceso {mejorProceso['id']} paso de la memoria auxiliar a la memoria principal.")
+      mejorProceso["tac"] = tiempo
+      ordenarProcesoEnCola(colaListo, colaListoySuspendido.pop(colaListoySuspendido.index(mejorProceso)))
+      registrarEvento(f"Proceso {mejorProceso['id']} paso de la cola de Listo y Suspendido a la cola de Listo.")
+    else:
+      if fragmentacion:
+        hayFragmentacionExterna = True
+        registrarEvento("Fragmentacion Externa detectada")
+      break
 
 def ejecutarProceso():
-  global procesoEjecutando
+  global procesoEjecutando, memoriaLibre
   hayProcesosListos = lambda : len(colaListo) > 0
   
   if hayProcesosListos():
@@ -248,6 +274,7 @@ def ejecutarProceso():
       registrarEvento(f"Proceso {procesoEjecutando['id']} ha terminado su ejecución.")
       colaTerminado.append(procesoEjecutando)
       particion = liberarMemoria(procesoEjecutando, memoriaPrincipal)
+      memoriaLibre += procesoEjecutando["tam"]
       reasignarMemoriaPrincipal(particion)
       if hayProcesosListos():
         procesoEjecutando = colaListo.pop(0)
@@ -266,7 +293,7 @@ def generarInformeEstadistico():
   print("ID\tTR\tTE")
   
   for proceso in colaTerminado:
-    tiempoRetorno = proceso["to"] - proceso["ta"]
+    tiempoRetorno = proceso["to"] - proceso["tac"]
     tiempoEspera = tiempoRetorno - proceso["ti"]
     print(f"{proceso['id']}\t{tiempoRetorno}\t{tiempoEspera}")
     sumatoriaTiempoRetorno += tiempoRetorno
@@ -279,7 +306,7 @@ def generarInformeEstadistico():
   print(f"\nEl Rendimiento del Sistema es de {(cantidadProcesosSimulados/tiempo):.2f} cantidad de trabajo por unidad de tiempo.\n")
 
 def bucle():
-  global tiempo
+  global tiempo, hayFragmentacionExterna
   cantidadProcesos = lambda : len(colaArribo) + len(colaNuevo) + len(colaListo) + len(colaListoySuspendido)
   quedanProcesos = lambda : cantidadProcesos() > 0 or procesoEjecutando != None               #lambda define una funcion rápida, pequeña y sin nombre
   
@@ -291,6 +318,7 @@ def bucle():
     if ocurrioEvento and pausar:
       imprimirEventos()
     tiempo += 1
+    hayFragmentacionExterna = False
 
   generarInformeEstadistico()
   
@@ -318,6 +346,8 @@ if __name__ == "__main__":
     tiempo = 0
     ocurrioEvento = False
     eventos = []
+    memoriaLibre = 450
+    hayFragmentacionExterna = False
 
     cargarArchivo()
     print("Iniciando simulación...")
