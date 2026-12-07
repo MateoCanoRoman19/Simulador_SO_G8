@@ -5,9 +5,9 @@ def imprimirColasyMemoria():
   print("\nEstado de CPU: ", end='')
   if procesoEjecutando:
     print("Ejecutando un proceso")
-    print("ID\tTA\tTI\tTAM\tTX\tTO")
-    print(f"{procesoEjecutando['id']}\t{procesoEjecutando['ta']}\t{procesoEjecutando['ti']}", end='')
-    print(f"\t{procesoEjecutando['tam']}\t{procesoEjecutando.get('tx','-')}\t{procesoEjecutando.get('to','-')}")
+    print("ID\tTA\tTI\tTAM\tTX\tTO\tTAC")
+    print(f"{procesoEjecutando['id']}\t{procesoEjecutando['ta']}\t{procesoEjecutando['ti']}\t{procesoEjecutando['tam']}", end='')
+    print(f"\t{procesoEjecutando.get('tx','-')}\t{procesoEjecutando.get('to','-')}\t{procesoEjecutando.get('tac','-')}")
   else:
     print("Libre.")
 
@@ -30,9 +30,9 @@ def imprimirColasyMemoria():
   ]
   for c in colas:
     print(c["msj"])
-    print("ID\tTA\tTI\tTAM\tTX\tTO")
+    print("ID\tTA\tTI\tTAM\tTX\tTO\tTAC")
     for proceso in c["cola"]:
-      print(f"{proceso['id']}\t{proceso['ta']}\t{proceso['ti']}\t{proceso['tam']}\t{proceso.get('tx','-')}\t{proceso.get('to','-')}")
+      print(f"{proceso['id']}\t{proceso['ta']}\t{proceso['ti']}\t{proceso['tam']}\t{proceso.get('tx','-')}\t{proceso.get('to','-')}\t{proceso.get('tac','-')}")
 
 def registrarEvento(evento):
   global ocurrioEvento
@@ -152,6 +152,7 @@ def cargarEnMemoria(proceso):
                                          
     memoriaPrincipal[indice] = pcb
     registrarEvento(f"Proceso {proceso['id']} ha sido cargado en memoria principal.")
+    proceso["tac"] = tiempo
     return colaListo
 
   registrarEvento(f"No hay suficiente memoria principal para admitir el proceso {proceso['id']}.")
@@ -266,7 +267,7 @@ def generarInformeEstadistico():
   print("ID\tTR\tTE")
   
   for proceso in colaTerminado:
-    tiempoRetorno = proceso["to"] - proceso["ta"]
+    tiempoRetorno = proceso["to"] - proceso["tac"]
     tiempoEspera = tiempoRetorno - proceso["ti"]
     print(f"{proceso['id']}\t{tiempoRetorno}\t{tiempoEspera}")
     sumatoriaTiempoRetorno += tiempoRetorno
