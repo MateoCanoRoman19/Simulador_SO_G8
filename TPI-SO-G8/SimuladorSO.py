@@ -203,27 +203,39 @@ def liberarMemoria(proceso, memoria):
 def reasignarMemoriaPrincipal(particion):
   global idPrincipal
   # REFLEJAR ESTO EN EL DIAGRAMA DE FLUJO: ni bien liberado memoria se comprueba que algun suspendido pueda entrar
-  for proceso in colaListoySuspendido:
-    if particion["tamaño"] < proceso["tam"]:
-      continue
-    if particion["tamaño"] > proceso["tam"]:
-      hueco = {
-        "id": idPrincipal,
-        "idp": -1,
-        "tipo": "hueco",
-        "base": particion["base"] + proceso["tam"],
-        "tamaño": particion["tamaño"] - proceso["tam"]
-      }
-      idPrincipal += 1
-      memoriaPrincipal.insert(memoriaPrincipal.index(particion) + 1, hueco)
-    particion["idp"] = proceso["id"]
-    particion["tipo"] = "proceso"
-    particion["tamaño"] = proceso["tam"]
-    liberarMemoria(proceso, memoriaAuxiliar)
-    registrarEvento(f"Proceso {proceso['id']} paso de la memoria auxiliar a la memoria principal.")
-    ordenarProcesoEnCola(colaListo, colaListoySuspendido.pop(colaListoySuspendido.index(proceso)))
-    registrarEvento(f"Proceso {proceso['id']} paso de la cola de Listo y Suspendido a la cola de Listo.")
-    break
+  
+  while particion != None:
+    # busco el proceso que minimiza la fragmentacion externa
+    mejorProceso = None
+    for proceso in colaListoySuspendido:
+      if proceso["tam"] <= particion["tamaño"]:
+        if mejorProceso is None or proceso["tam"] > mejorProceso["tam"]:
+          mejorProceso = proceso
+    
+    if mejorProceso:
+      hueco = None
+      memoriaLibre -= mejorProceso["tam"]
+      if particion["tamaño"] > mejorProceso["tam"]:
+        hueco = {
+          "id": idPrincipal,
+          "idp": -1,
+          "tipo": "hueco",
+          "base": particion["base"] + mejorProceso["tam"],
+          "tamaño": particion["tamaño"] - mejorProceso["tam"]
+        }
+        idPrincipal += 1
+        memoriaPrincipal.insert(memoriaPrincipal.index(particion) + 1, hueco)
+      particion["idp"] = mejorProceso["id"]
+      particion["tipo"] = "proceso"
+      particion["tamaño"] = mejorProceso["tam"]
+      particion = hueco
+      liberarMemoria(mejorProceso, memoriaAuxiliar)
+      registrarEvento(f"Proceso {mejorProceso['id']} paso de la memoria auxiliar a la memoria principal.")
+      mejorProceso["tac"] = tiempo
+      ordenarProcesoEnCola(colaListo, colaListoySuspendido.pop(colaListoySuspendido.index(mejorProceso)))
+      registrarEvento(f"Proceso {mejorProceso['id']} paso de la cola de Listo y Suspendido a la cola de Listo.")
+    else:
+      break
 
 def ejecutarProceso():
   global procesoEjecutando
